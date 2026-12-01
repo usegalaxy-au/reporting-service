@@ -40,6 +40,10 @@ HOST_PLACEHOLDER = '<HOST>'
     '/phpMyAdmin-5.1/',
     '/solr?x=1',
     '/ecp/Current/x.js',
+    '/Jenkinsfile',
+    '/config/jenkinsFile?v=1',
+    '/remote/login',
+    '/remote/logincheck',
     '/wordpress/',
     '/wp-admin',
     '/.gitlab-ci.yml',
@@ -270,6 +274,7 @@ def test_attack_tool_agents_match(ua):
     'nucleic-acid-client/1.0',
     'nuclei-segmentation/1.0',
     'python-httpx/0.28.1',
+    'httpx - Open-source project (github.com/projectdiscovery/httpx)',
 ])
 def test_genuine_agents_do_not_match(ua):
     assert not re.search(classify.TOOL_UA_PATTERNS, ua)

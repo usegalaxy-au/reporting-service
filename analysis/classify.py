@@ -26,8 +26,9 @@ SCANNER_PATH_PATTERNS = {
         r'|npmrc|bash_history|vscode|idea)'),
     'admin_panel': (
         r'(?i)/(ecp/|(phpmyadmin|pma|adminer|cgi-bin|boaform|hnap1|actuator'
-        r'|vendor/phpunit|solr|jenkins|manager/html|server-status|telescope'
-        r'|owa/auth|remote/login|evox|nmaplowercheck)' + NAME_END + ')'),
+        r'|vendor/phpunit|solr|jenkins(file)?|manager/html|server-status'
+        r'|telescope|owa/auth|remote/login(check)?|evox|nmaplowercheck)'
+        + NAME_END + ')'),
     'server_script': r'(?i)\.(aspx?|jsp|jspx|cgi|cfm|do|action)($|[/?&])',
     'traversal': r'(?i)(\.\./|%2e%2e|%252e|\.\.%2f)',
     'injection': (
@@ -153,11 +154,12 @@ FLOOD_EXEMPT_PATH_RE = (
 
 # User agents of well-known attack tooling (unambiguous). Whole words only
 # (GenMapper contains "nmap"); \d* allows versioned names such as zgrab2.
-# A bare "nuclei" is too broad: it could be a bioinformatics client.
+# A bare "nuclei" is too broad: it could be a bioinformatics client. So is
+# a bare "projectdiscovery", which also makes other tools (e.g. httpx).
 TOOL_UA_PATTERNS = (
-    r'(?i)\b(zgrab|masscan|nmap|nuclei - open-source|projectdiscovery|sqlmap'
-    r'|nikto|dirbuster|gobuster|wpscan|fuzz faster|acunetix|netsparker'
-    r'|havij|jaeles)\d*\b'
+    r'(?i)\b(zgrab|masscan|nmap|nuclei - open-source|projectdiscovery/nuclei'
+    r'|sqlmap|nikto|dirbuster|gobuster|wpscan|fuzz faster|acunetix'
+    r'|netsparker|havij|jaeles)\d*\b'
 )
 # Libraries that are fine on /api but suspicious when scanning the UI.
 GENERIC_LIB_UA_PATTERNS = (
