@@ -175,6 +175,10 @@ If one person or institution can't connect but Galaxy is up for everyone
 else, ask for their public IP and check for a ban. Institutions often share
 one public IP, so one ban can affect many users.
 
+To show banned users a 403 page with support details instead, see
+[Custom 403 response for banned users](analysis/custom-403-response.md).
+This is proposed but not deployed yet.
+
 **Find a ban** (check each jail; an IP can be banned in several):
 
 ```bash
