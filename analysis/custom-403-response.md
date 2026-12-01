@@ -149,17 +149,54 @@ action = galaxy-ban-page[name=%(__name__)s]
 - **Don't set it in `[DEFAULT]`.** It would also replace the firewall action
   for other jails, such as `sshd`.
 - **Include `recidive`.** If it still uses the firewall, users banned for a
-  week won't see the page. The trade-off is that `recidive` will only block
-  requests to nginx, not other ports. If it also covers non-Galaxy jails
-  (such as `sshd`), their repeat offenders would no longer be blocked by the
-  firewall either. In that case, use a separate `recidive` jail for Galaxy.
+  week won't see the page. But this also removes its block on other ports:
+  see [`recidive` and SSH](#recidive-and-ssh) first.
 - **Jail names must match** the directory names in the nginx config. If you
   add or rename a jail, update both.
+
+### `recidive` and SSH
+
+`recidive` reads fail2ban's own log and, by default, counts bans from every
+other jail, not just the Galaxy ones. With our settings, three bans in a day
+lead to a week-long ban. Its usual action blocks the IP on all ports, but
+the 403 action only affects requests to nginx:
+
+| IP banned by `recidive` | Usual action | 403 action only |
+| --- | --- | --- |
+| Galaxy scanner | Blocked on all ports for a week | Gets the 403 page for a week, but `recidive` doesn't block SSH |
+| SSH attacker (banned three times by `sshd`) | Blocked on all ports for a week | Gets the 403 page for a week, but **`recidive` doesn't block SSH** |
+
+The second case is the main concern. The `sshd` jail would still block SSH,
+but only for its own ban time, which is usually shorter. The attacker could
+try again between bans.
+
+This matters if the host has an `sshd` jail, or another non-web jail, that
+feeds into `recidive`. Run `sudo fail2ban-client status` to list the jails.
+It matters less if SSH is only open to a VPN or trusted IPs.
+
+If it applies, choose one of these options. **Neither has been tested.**
+
+1. **Use both actions in `recidive` (recommended).** Keep the 403 action and
+   add a firewall action that only blocks SSH, plus any other non-web ports
+   you want to protect. **Don't include ports 80 or 443**, or users won't
+   see the page. The firewall action depends on the host's setup. This
+   needs no custom filters, and any IP banned by `recidive` stays blocked
+   from SSH, whichever jails triggered the ban.
+2. **Use two `recidive` jails.** One only counts bans from the Galaxy jails
+   and uses the 403 action. The other covers the remaining jails and keeps
+   the all-ports firewall action. This needs custom filters. The second jail
+   **must ignore bans from all the Galaxy jails**, including the Galaxy
+   `recidive` jail. Otherwise, it could block Galaxy users at the firewall,
+   and they wouldn't see the page. If you rename the Galaxy `recidive` jail,
+   update its directory in the nginx config too.
 
 ## Before deploying
 
 Check these on the Galaxy host:
 
+- **Other jails:** check whether `recidive` covers `sshd` or other non-web
+  jails. If it does, choose an option from
+  [`recidive` and SSH](#recidive-and-ssh).
 - **Client IP:** `$remote_addr` must be the user's real IP and match the IP
   that fail2ban bans. If Galaxy is behind a proxy or load balancer, set up
   nginx's `real_ip` module first. If any clients use IPv6, check that
@@ -247,6 +284,11 @@ IP and `galaxy.example.org` with the test server.
 
 7. Repeat steps 1, 2 and 6 for `galaxy-malformed` and `galaxy-badagent`, and
    for an interactive-tool URL.
+8. If you used an option from [`recidive` and SSH](#recidive-and-ssh), test
+   it too. For option 1, an IP banned by `recidive` should be blocked from
+   SSH but still see the 403 page. For option 2, check that Galaxy bans
+   don't trigger the all-ports block, but repeated bans by the other jails
+   do.
 
 ## Limitations
 
