@@ -1,7 +1,10 @@
+import configparser
 from datetime import datetime, timedelta
 
+from analysis import filters
 from analysis.backtest import (
-    is_ignored, recidive_bans, repeat_offenders, simulate)
+    is_ignored, load_ignore_networks, recidive_bans, repeat_offenders,
+    simulate)
 
 START = datetime(2026, 8, 1, 12, 0, 0)
 
@@ -45,6 +48,21 @@ def test_ignoreip_networks():
     assert is_ignored('127.0.0.1', nets)
     assert not is_ignored('203.0.113.1', nets)
     assert not is_ignored('not-an-ip', nets)
+
+
+def test_all_jails_inherit_the_default_ignoreip(tmp_path):
+    path = tmp_path / filters.JAIL_FILENAME
+    path.write_text(filters.render_jail())
+    parser = configparser.RawConfigParser()
+    parser.read(path)
+    assert parser.defaults() == {'ignoreip': filters.IGNORE_IP}
+    assert parser.sections() == [*filters.JAILS, filters.RECIDIVE_JAIL]
+    for name in parser.sections():
+        assert parser.get(name, 'ignoreip') == filters.IGNORE_IP
+    # A jail-level ignoreip would replace the [DEFAULT] allowlist.
+    assert path.read_text().count('\nignoreip') == 1
+    assert list(filters.load_jails(path)) == parser.sections()
+    assert is_ignored('127.0.0.1', load_ignore_networks(path))
 
 
 def _ban(ip, day, jail='galaxy-scan'):

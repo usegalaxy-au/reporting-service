@@ -8,6 +8,10 @@ same definition runs in DuckDB (``regexp_matches``) and in Python
 
 import re
 
+# Ends a name, so that /pma doesn't match /pmartin. Digits and punctuation
+# still end it: scanners try /pma2 and /phpMyAdmin-5.1.
+NAME_END = r'($|[^a-zA-Z])'
+
 # Paths which can never exist on a Galaxy server. Matched on the target.
 SCANNER_PATH_PATTERNS = {
     'php': (
@@ -15,14 +19,15 @@ SCANNER_PATH_PATTERNS = {
         r'|/phpinfo($|\?))'),
     'wordpress': (
         r'(?i)/(wp-(admin|content|includes|login|json|config|cron)'
-        r'|wordpress|xmlrpc)'),
+        r'|wordpress|xmlrpc)' + NAME_END),
+    # No NAME_END: scanners also want /.gitlab-ci.yml, /.github/, /.envrc.
     'dotfile': (
         r'(?i)/\.(git|env|aws|svn|hg|ssh|docker|htaccess|htpasswd|ds_store'
         r'|npmrc|bash_history|vscode|idea)'),
     'admin_panel': (
-        r'(?i)/(phpmyadmin|pma|adminer|cgi-bin|boaform|hnap1|actuator'
+        r'(?i)/(ecp/|(phpmyadmin|pma|adminer|cgi-bin|boaform|hnap1|actuator'
         r'|vendor/phpunit|solr|jenkins|manager/html|server-status|telescope'
-        r'|owa/auth|ecp/|remote/login|evox|nmaplowercheck)'),
+        r'|owa/auth|remote/login|evox|nmaplowercheck)' + NAME_END + ')'),
     'server_script': r'(?i)\.(aspx?|jsp|jspx|cgi|cfm|do|action)($|[/?&])',
     'traversal': r'(?i)(\.\./|%2e%2e|%252e|\.\.%2f)',
     'injection': (
@@ -85,6 +90,10 @@ SCANNER_DESCRIPTIONS = {
     'moodle_token': (
         '/login/token.php (Moodle), requested by a browser extension that '
         'Galaxy users run'),
+    'share_link': (
+        'shared histories, workflows, visualizations and pages '
+        '(/u/<user>/h/<slug>), whose names users choose; not exempt with a '
+        'query string'),
 }
 
 # Requests that match a scanner pattern but come from genuine users. They
@@ -93,6 +102,11 @@ SCANNER_EXEMPT_PATTERNS = {
     # Moodle's token endpoint, requested by a browser extension used by
     # Galaxy users: over 3 months all 6 IPs were genuine (Galaxy referers).
     'moodle_token': r'^/login/token\.php($|\?)',
+    # Usernames and slugs can equal a scanner name (/u/bob/w/telescope).
+    # The whole target must match, so payloads in a query string or a
+    # longer path still count. The $ needs its group: it becomes a space,
+    # which fail2ban would strip from the end of the line in the .conf.
+    'share_link': r'^/u/[\w.-]+/[hwvp]/[\w-]+/?($)',
 }
 
 BOGUS_API_NAME = 'bogus_api'
@@ -137,10 +151,13 @@ FLOOD_EXEMPT_PATH_RE = (
     r'^/(datasets/|display_application/|history/|dataset/|context($|[/?])'
     r'|apple-touch-icon|favicon|\.well-known/)')
 
-# User agents of well-known attack tooling (unambiguous).
+# User agents of well-known attack tooling (unambiguous). Whole words only
+# (GenMapper contains "nmap"); \d* allows versioned names such as zgrab2.
+# A bare "nuclei" is too broad: it could be a bioinformatics client.
 TOOL_UA_PATTERNS = (
-    r'(?i)(zgrab|masscan|nmap|nuclei|sqlmap|nikto|dirbuster|gobuster|wpscan'
-    r'|fuzz faster|acunetix|netsparker|havij|jaeles)'
+    r'(?i)\b(zgrab|masscan|nmap|nuclei - open-source|projectdiscovery|sqlmap'
+    r'|nikto|dirbuster|gobuster|wpscan|fuzz faster|acunetix|netsparker'
+    r'|havij|jaeles)\d*\b'
 )
 # Libraries that are fine on /api but suspicious when scanning the UI.
 GENERIC_LIB_UA_PATTERNS = (

@@ -97,12 +97,16 @@ def scan_failregex() -> list[str]:
 
 
 def scan_ignoreregex() -> list[str]:
-    """Exempt request targets, matched anywhere after the method."""
+    """Exempt request targets.
+
+    Anchored with LINE_START so that only the request field can match:
+    otherwise scanners could put an exempt path in their user agent.
+    """
     ignores = []
     for pattern in classify.SCANNER_EXEMPT_PATTERNS.values():
         body = scoped_flags(pattern).replace('$', ' ')
         body = body.replace('^/', '/', 1)
-        ignores.append(f'"[A-Za-z]+ {body}')
+        ignores.append(f'{LINE_START}{body}')
     return ignores
 
 
@@ -196,13 +200,18 @@ def render_jail() -> str:
         '# Example jails; tune with `python spam_analysis.py backtest`.\n'
         '# 127.0.0.0/8 MUST be ignored: interactive-tool traffic reaches\n'
         '# nginx via a local proxy, so banning loopback breaks them.\n'
+        '#\n'
+        '# MERGE ignoreip with any existing [DEFAULT] value: the last one\n'
+        '# read replaces the others. Add admin, VPN and monitoring IPs here.\n'
+        '# Do not set ignoreip in a jail: that replaces this list.\n'
+        f'\n[DEFAULT]\nignoreip = {IGNORE_IP}\n'
     ]
     for name, (maxretry, findtime, bantime) in JAILS.items():
         parts.append(
             f'\n[{name}]\nenabled  = true\nport     = http,https\n'
             f'filter   = {name}\nlogpath  = /var/log/nginx/access.log\n'
             f'maxretry = {maxretry}\nfindtime = {findtime}\n'
-            f'bantime  = {bantime}\nignoreip = {IGNORE_IP}\n')
+            f'bantime  = {bantime}\n')
     maxretry, findtime, bantime = RECIDIVE
     parts.append(
         f'\n# Stock fail2ban jail (filter.d/recidive.conf ships with '
@@ -210,7 +219,7 @@ def render_jail() -> str:
         f'[{RECIDIVE_JAIL}]\nenabled  = true\nfilter   = {RECIDIVE_JAIL}\n'
         f'logpath  = {RECIDIVE_LOGPATH}\n'
         f'maxretry = {maxretry}\nfindtime = {findtime}\n'
-        f'bantime  = {bantime}\nignoreip = {IGNORE_IP}\n')
+        f'bantime  = {bantime}\n')
     return ''.join(parts)
 
 

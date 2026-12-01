@@ -35,6 +35,16 @@ HOST_PLACEHOLDER = '<HOST>'
     '/index.php~',
     '/icons/%252e%252e/%252e%252e/etc',
     '/datasets/abc/display/?p=1%27%20UNION%20SELECT%20NULL',
+    '/pma',
+    '/pma2/',
+    '/phpMyAdmin-5.1/',
+    '/solr?x=1',
+    '/ecp/Current/x.js',
+    '/wordpress/',
+    '/wp-admin',
+    '/.gitlab-ci.yml',
+    '/.github/workflows/deploy.yml',
+    '/.envrc',
 ])
 def test_scanner_targets_match(target):
     assert classify.scanner_match(target)
@@ -53,6 +63,9 @@ def test_scanner_targets_match(target):
     '/visa.json',
     '/login/token.php',
     '/login/token.php?service=moodle_mobile_app',
+    '/pmartin',
+    '/jenkinson/x',
+    '/wordpressfan',
 ])
 def test_genuine_targets_do_not_match(target):
     assert classify.scanner_match(target) is None
@@ -83,7 +96,6 @@ def test_legit_api_with_scanner_payload_is_not_legit():
 def test_tool_and_crawler_patterns():
     assert re.search(classify.TOOL_UA_PATTERNS, 'Mozilla/5.0 zgrab/0.x')
     assert re.search(classify.TOOL_UA_PATTERNS, 'ivre-masscan/1.3')
-    assert not re.search(classify.TOOL_UA_PATTERNS, 'python-httpx/0.28.1')
     assert re.search(classify.CRAWLER_UA_PATTERN, 'Mozilla/5.0 Bytespider')
     assert re.search(classify.MONITOR_UA_PATTERN,
                      'CloudWatchSynthetics/arn:aws:synthetics')
@@ -92,6 +104,12 @@ def test_tool_and_crawler_patterns():
 def _log_line(target: str, status: int = 404, ua: str = '-') -> str:
     return (f'198.51.100.7 - - [03/Aug/2026:23:00:03 +0000] '
             f'"GET {target} HTTP/1.1" {status} 169 "-" "{ua}"')
+
+
+def _scan_counts(line):
+    """Whether galaxy-scan counts this line towards a ban."""
+    return (_matches(filters.scan_failregex(), line)
+            and not _matches(filters.scan_ignoreregex(), line))
 
 
 def _matches(regexes, line):
@@ -191,3 +209,68 @@ def test_scan_ignoreregex_exempts_moodle_token_only():
         assert _matches(ignore, _log_line(target))
     for target in ('/x/login/token.php', '/wp-login.php', '/token.php'):
         assert not _matches(ignore, _log_line(target)), target
+
+
+@pytest.mark.parametrize('target', [
+    '/u/pmartin/w/my-flow',
+    '/u/jenkinson/h/x',
+    '/u/wordpressfan/p/x',
+    # Exact scanner names, which NAME_END can't tell apart.
+    '/u/telescope/h/x',
+    '/u/bob/w/solr',
+    '/u/bob/v/telescope-images/',
+])
+def test_share_links_are_not_scans(target):
+    assert classify.scanner_match(target, 200) is None
+    assert not _scan_counts(_log_line(target, 200))
+
+
+@pytest.mark.parametrize('target', [
+    '/u/a/w/b?x=<script',
+    '/u/a/w/../../.env',
+    '/u/a/w/b/.env',
+    '/u/a/.env',
+    '/x/u/a/w/solr',
+])
+def test_share_link_exemption_is_narrow(target):
+    assert classify.scanner_match(target)
+    assert _scan_counts(_log_line(target))
+
+
+@pytest.mark.parametrize('text', [
+    'a /login/token.php z',
+    'GET /login/token.php z',
+    '"GET /login/token.php z',
+    'GET /u/a/w/b z',
+])
+def test_scan_exemptions_only_apply_to_the_request(text):
+    assert _scan_counts(_log_line('/.env', ua=text))
+    referer = _log_line('/.env').replace('"-" "-"', f'"{text}" "-"')
+    assert text in referer
+    assert _scan_counts(referer)
+
+
+@pytest.mark.parametrize('ua', [
+    'Mozilla/5.0 zgrab/0.x',
+    'zgrab2/1.0',
+    'ivre-masscan/1.3',
+    'Mozilla/5.0 (compatible; Nmap Scripting Engine)',
+    'sqlmap/1.7',
+    'Fuzz Faster U Fool v2',
+    'Nuclei - Open-source project (github.com/projectdiscovery/nuclei)',
+])
+def test_attack_tool_agents_match(ua):
+    assert re.search(classify.TOOL_UA_PATTERNS, ua)
+    assert _matches(filters.badagent_failregex(), _log_line('/', 200, ua))
+
+
+@pytest.mark.parametrize('ua', [
+    'GenMapper/1.2',
+    'nmapper/1.0',
+    'nucleic-acid-client/1.0',
+    'nuclei-segmentation/1.0',
+    'python-httpx/0.28.1',
+])
+def test_genuine_agents_do_not_match(ua):
+    assert not re.search(classify.TOOL_UA_PATTERNS, ua)
+    assert not _matches(filters.badagent_failregex(), _log_line('/', 200, ua))

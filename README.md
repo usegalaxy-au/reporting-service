@@ -160,3 +160,69 @@ The patterns live in `analysis/classify.py`. The fail2ban filters in
 run `./venv/bin/python spam_analysis.py filters` (`backtest` and the unit
 tests refuse stale files). Please run `fail2ban-regex` on the server
 before deploying; it isn't available here, so the backtest uses RE2/`re`.
+Pattern changes also need `parse --force` before the next backtest: the
+Parquet files store each request's classification.
+
+### Managing bans
+
+Run these on the fail2ban host. The jails are `galaxy-scan`,
+`galaxy-malformed`, `galaxy-badagent` and `recidive` (week-long bans for
+repeat offenders).
+
+**What users see:** no block page. With fail2ban's default firewall action,
+connections are refused or time out, so a ban looks like a Galaxy outage.
+If one person or institution can't connect but Galaxy is up for everyone
+else, ask for their public IP and check for a ban. Institutions often share
+one public IP, so one ban can affect many users.
+
+**Find a ban** (check each jail; an IP can be banned in several):
+
+```bash
+sudo fail2ban-client status galaxy-scan     # lists the banned IPs
+sudo grep -F '203.0.113.7' /var/log/fail2ban.log
+sudo grep -F '203.0.113.7' /var/log/nginx/access.log   # what triggered it
+```
+
+**Unban an IP:**
+
+```bash
+sudo fail2ban-client unban 203.0.113.7      # every jail, inc. recidive
+sudo fail2ban-client set galaxy-scan unbanip 203.0.113.7   # one jail
+```
+
+The IP can be banned again if the same requests continue, so exempt it if
+they're genuine.
+
+**Exempt an IP permanently:** add the IP or CIDR range to `ignoreip` under
+`[DEFAULT]` in the deployed jail config, keeping `127.0.0.0/8 ::1`. Check
+that no jail sets its own `ignoreip`, as that replaces the `[DEFAULT]` list.
+Then reload, and unban the IP, since exempting it doesn't lift a current
+ban:
+
+```bash
+sudo fail2ban-client reload
+sudo fail2ban-client get galaxy-scan ignoreip   # check it was applied
+sudo fail2ban-client unban 203.0.113.7
+```
+
+To exempt it in one jail straight away, use
+`sudo fail2ban-client set galaxy-scan addignoreip 203.0.113.7`. This is a
+runtime change only, so update the config as well.
+
+**Disable a jail:** this takes effect immediately and lifts the jail's bans:
+
+```bash
+sudo fail2ban-client stop galaxy-scan
+```
+
+To keep it off after a reload or restart, also set `enabled = false` for
+that jail in the deployed config, then run `sudo fail2ban-client reload`.
+`recidive` bans are separate, so unban those IPs or stop that jail too.
+
+**Crawlers:** the backtest leaves out requests with a crawler user agent,
+but fail2ban doesn't, so its false-positive figures can't show bans of
+genuine crawlers. During a trial, look up banned IPs in the access log. If
+one uses a crawler user agent, verify it with reverse DNS plus a forward
+lookup, or the operator's published IP ranges. For a genuine crawler, fix
+the pattern or add its verified ranges to `ignoreip`. Don't exempt by user
+agent, which is easy to spoof.
